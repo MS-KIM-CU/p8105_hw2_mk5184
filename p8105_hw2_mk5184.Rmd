@@ -1,0 +1,190 @@
+---
+title: "p8105_hw2_mk5184"
+author: "Minseo Brenda Kim"
+date: "2025-09-30"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(readxl)
+```
+
+## Problem 1
+
+```{r}
+pols <- read_csv("pols-month.csv")
+unemp <- read_csv("unemployment.csv")
+snp <- read_csv("snp.csv")
+```
+
+Clean the data in pols-month.csv
+
+```{r}
+pols_clean <- pols |>
+  separate(mon, into = c("year", "month", "day"), sep = "-") |> #Use separate() to break up the variable mon into integer variables
+  mutate(
+    year = as.integer(year),
+    month = as.integer(month),
+    day = as.integer(day),
+    month_name = month.name[month], #replace month number with month name
+    president = case_when(
+      prez_gop == 1 ~ "gop",
+      prez_dem == 1 ~ "dem",
+      TRUE ~ NA_character_
+    ) # create a president variable taking values gop and dem
+  ) |>
+  select(-prez_gop, -prez_dem, -day) #remove prez_dem and prez_gop; and remove the day variable.
+```
+
+Clean the data in snp.csv
+
+```{r}
+snp_clean <- snp |>
+  separate(date, into = c("month", "day", "year"), sep = "/") |>
+  mutate(
+    year = as.integer(year),
+    month = as.integer(month),
+    year = if_else(year < 50, year + 2000, year + 1900)
+  ) |>
+  arrange(year, month) |> #arrange according to year and month
+  select(year, month, close)
+```
+
+Tidy the unemployment data
+
+```{r}
+unemp_clean <- unemp |>
+  pivot_longer(
+    cols = Jan:Dec,
+    names_to = "month_name",
+    values_to = "unemployment"
+  ) |>
+  mutate(
+    month = match(month_name, month.name),
+    year = as.integer(Year)
+  ) |>
+  select(year, month, unemployment)
+```
+
+Join the datasets by merging snp into pols, and merging unemployment into the result.
+
+```{r}
+merged <- pols_clean |>
+  left_join(snp_clean, by = c("year", "month")) |>
+  left_join(unemp_clean, by = c("year", "month"))
+```
+
+Write a short paragraph about these datasets. Explain briefly what each dataset contained, and describe the resulting dataset.
+
+pols-month.csv contains data on U.S. political features from 1947 to 2015, with the party affiliation of the president whether Republican or Democratic. snp.csv includes monthyl S&P stock market index data, and unemployment.csv includes unemployment rates each month and years. `merged` dataset combines the cleaned `pols_clean`, `snp_clean`, and `unemp_clean` datasets, including the records from `pols_clean` and corresponding S&P closing values and unemployment rates. The resulting dataset includes variables like `year`, `month`, `month_name`, `president`, S&P `close` values, and `unemployment` rates, during the period covered by pols-month.csv(1947-2015).
+
+## Problem 2
+
+```{r}
+mr_trash <- read_excel("202509 Trash Wheel Collection Data.xlsx", sheet = "Mr. Trash Wheel", skip = 1) |>
+  janitor::clean_names() |>
+  filter(!is.na(dumpster)) |>
+  mutate(
+    sports_balls = as.integer(round(sports_balls)),
+    trash_wheel = "Mr. Trash Wheel",
+    year = as.character(year)
+  )
+
+prof_trash <- read_excel("202509 Trash Wheel Collection Data.xlsx", sheet = "Professor Trash Wheel", skip = 1) |>
+  janitor::clean_names() |>
+  filter(!is.na(dumpster)) |>
+  mutate(
+    trash_wheel = "Professor Trash Wheel",
+    year = as.character(year)
+  )
+
+gwynns <- read_excel("202509 Trash Wheel Collection Data.xlsx", sheet = "Gwynns Falls Trash Wheel", skip = 1) |>
+  janitor::clean_names() |>
+  filter(!is.na(dumpster)) |>
+  mutate(
+    trash_wheel = "Gwynns Falls Trash Wheel",
+    year = as.character(year)
+  )
+```
+
+```{r}
+trash_combined <- bind_rows(mr_trash, prof_trash, gwynns)
+```
+
+Write a paragraph about these data; you are encouraged to use inline R. Be sure to note the number of observations in the resulting dataset, and give examples of key variables. For available data, what was the total weight of trash collected by Professor Trash Wheel? What was the total number of cigarette butts collected by Gwynnda in June of 2022?
+
+The `trash_combined` dataset, includes `r nrow(trash_combined)` observations, and the key variables include `trash_wheel`, `date`, `year`, `month`, `weight_tons`, `volume_cubic_yards`. The total weight of trash collected by Professor Trash Wheel is `r sum(prof_trash$weight_tons, na.rm = TRUE)`. The total number of cigarette butts collected by Gwynnda in June of 2022 is `r gwynns |> filter(year == 2022, month == "June") |> pull(cigarette_butts) |> sum(na.rm = TRUE)`. The combined dataset provides a comprehensive view of trash collection across three trash wheel systems.
+
+## Problem 3
+
+```{r}
+zori <- read_csv("Zip_zori_uc_sfrcondomfr_sm_month_NYC.csv")
+zip_codes <- read_csv("Zip_Codes.csv")
+```
+
+```{r}
+zori_long <- zori |>
+  pivot_longer(
+    cols = starts_with("20"),
+    names_to = "date",
+    values_to = "rent_index"
+  ) |>
+  mutate(
+    date = ymd(date),
+    RegionName = as.character(RegionName)  
+  ) |>
+  select(RegionName, date, rent_index)  
+```
+
+Merge with `zip_codes`
+
+```{r}
+zip_codes <- zip_codes |>
+  mutate(ZipCode = as.character(ZipCode))
+
+zillow_merged <- zori_long |>
+  left_join(zip_codes, by = c("RegionName" = "ZipCode"), relationship = "many-to-many") |>
+  filter(County %in% c("Bronx", "Kings", "New York", "Queens", "Richmond")) |>
+  arrange(RegionName, date)
+```
+
+```{r}
+rent_2020 <- zillow_merged |>
+  filter(date == ymd("2020-01-31")) |>
+  select(RegionName, County, Neighborhood, rent_2020 = rent_index)
+
+rent_2021 <- zillow_merged |>
+  filter(date == ymd("2021-01-31")) |>
+  select(RegionName, rent_2021 = rent_index)
+
+drops <- rent_2020 |>
+  left_join(rent_2021, by = "RegionName") |>
+  mutate(drop = rent_2020 - rent_2021) |>
+  filter(!is.na(drop)) |>
+  arrange(desc(drop)) |>
+  slice(1:10) |>
+  select(Zip = RegionName, Borough = County, Neighborhood, Drop = drop)
+```
+
+Briefly describe the resulting tidy dataset. How many total observations exist? How many unique ZIP codes are included, and how many unique neighborhoods?
+
+The resulting tidy dataset merges zori data with zip code data, covers monthly rent indices from January 2015 to August 2024, joined with borough (County) and neighborhood. There are 17,284 of total observations exist, 149 of unique ZIP codes are included, and 48 unique neighborhoods are indcluded.
+
+Which ZIP codes appear in the ZIP code dataset but not in the Zillow Rental Price dataset? Using a few illustrative examples discuss why these ZIP codes might be excluded from the Zillow dataset.
+
+There are some ZIPs that appear in the ZIP code dataset but not in the Zillow Rental Price dataset. Some examples are:
+
+-   10048: Old World Trade Center ZIP code, which is not used after 9/11 incident.
+
+-   11430: JFK Airport ZIP code, which is non-residential, and of course not included in Zillow rental listings.
+
+Rental prices fluctuated dramatically during the COVID-19 pandemic. For all available ZIP codes, compare rental prices in January 2021 to prices in January 2020. Make a table that shows the 10 ZIP codes (along with the borough and neighborhood) with largest drop in price from January 2020 to 2021.
+
+```{r}
+knitr::kable(drops)
+```
+
+The largest drops are concentrated in Manhattan neighborhoods like Lower East Side and Chelsea, whee is high-rent areas affected a lot by the pandemic.
